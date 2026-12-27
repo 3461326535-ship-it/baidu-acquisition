@@ -66,8 +66,8 @@ async function refreshCredentials(
   current: Record<string, string>,
   tokenStorePath: string,
 ): Promise<Record<string, string>> {
-  const appId = process.env.BAIDU_APP_ID;
-  const secretKey = process.env.BAIDU_SECRET_KEY;
+  const appId = process.env.BAIDU_APP_ID || current.BAIDU_APP_ID;
+  const secretKey = process.env.BAIDU_SECRET_KEY || current.BAIDU_SECRET_KEY;
   const refreshToken = process.env.BAIDU_REFRESH_TOKEN || current.BAIDU_REFRESH_TOKEN;
   const userId = current.BAIDU_AUTH_USER_ID || process.env.BAIDU_USER_ID;
   if (!appId || !secretKey || !refreshToken || !userId) {
@@ -98,8 +98,11 @@ async function refreshCredentials(
   };
   const expiresAt = expiryFrom(source);
   const refreshExpiresAt = expiryFrom(source, "refresh");
+  // An old expiry belongs to the previous token; never retain it for a newly issued token.
   if (expiresAt) next.BAIDU_TOKEN_EXPIRES_AT = expiresAt;
+  else delete next.BAIDU_TOKEN_EXPIRES_AT;
   if (refreshExpiresAt) next.BAIDU_REFRESH_TOKEN_EXPIRES_AT = refreshExpiresAt;
+  else if (next.BAIDU_REFRESH_TOKEN !== refreshToken) delete next.BAIDU_REFRESH_TOKEN_EXPIRES_AT;
   if (source.openId) next.BAIDU_OPEN_ID = String(source.openId);
   await writeTokenStore(tokenStorePath, next);
   return next;
@@ -125,8 +128,8 @@ export async function loadCredentials(): Promise<Credentials> {
     throw new Error(`Missing access token. Set BAIDU_TOKEN_STORE or BAIDU_ACCESS_TOKEN.`);
   }
 
-  const appId = process.env.BAIDU_APP_ID;
-  const secretKey = process.env.BAIDU_SECRET_KEY;
+  const appId = process.env.BAIDU_APP_ID || stored.BAIDU_APP_ID;
+  const secretKey = process.env.BAIDU_SECRET_KEY || stored.BAIDU_SECRET_KEY;
   const refreshToken = process.env.BAIDU_REFRESH_TOKEN || stored.BAIDU_REFRESH_TOKEN;
   const authUserId = stored.BAIDU_AUTH_USER_ID;
   const expiresAt = stored.BAIDU_TOKEN_EXPIRES_AT;
