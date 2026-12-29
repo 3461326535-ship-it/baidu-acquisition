@@ -40,6 +40,20 @@ function expiryFrom(source: Record<string, unknown>, prefix = ""): string | unde
     : undefined;
 }
 
+function expiryFromJwt(token: string): string | undefined {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return undefined;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { exp?: unknown };
+    if (typeof payload.exp === "number" && Number.isFinite(payload.exp)) {
+      return new Date(payload.exp * 1000).toISOString();
+    }
+  } catch {
+    // Not a JWT: callers still have the regular expiry fields to inspect.
+  }
+  return undefined;
+}
+
 async function writeTokenStore(path: string, values: Record<string, string>): Promise<void> {
   const { dirname, basename, join } = await import("node:path");
   const directory = dirname(path);
@@ -96,7 +110,8 @@ async function refreshCredentials(
     BAIDU_AUTH_USER_ID: String(source.userId || userId),
     BAIDU_TOKEN_UPDATED_AT: new Date().toISOString(),
   };
-  const expiresAt = expiryFrom(source);
+  // Some OAuth responses omit expiresIn; the access token itself carries an exp claim.
+  const expiresAt = expiryFrom(source) || expiryFromJwt(accessToken);
   const refreshExpiresAt = expiryFrom(source, "refresh");
   // An old expiry belongs to the previous token; never retain it for a newly issued token.
   if (expiresAt) next.BAIDU_TOKEN_EXPIRES_AT = expiresAt;
@@ -118,7 +133,8 @@ export async function loadCredentials(): Promise<Credentials> {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
-  const configuredExpiry = process.env.BAIDU_TOKEN_EXPIRES_AT || stored.BAIDU_TOKEN_EXPIRES_AT;
+  const configuredExpiry = process.env.BAIDU_TOKEN_EXPIRES_AT || stored.BAIDU_TOKEN_EXPIRES_AT ||
+    expiryFromJwt(stored.BAIDU_ACCESS_TOKEN || "");
   const shouldRefresh = configuredExpiry
     ? Date.parse(configuredExpiry) - Date.now() <= 5 * 60 * 1000
     : false;
@@ -145,4 +161,3 @@ export async function loadCredentials(): Promise<Credentials> {
     ...(refreshExpiresAt ? { refreshExpiresAt } : {}),
   };
 }
-
